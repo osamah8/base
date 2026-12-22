@@ -10,7 +10,7 @@ Checks that:
 - no base-only file (the licence) is in a project
 - no file from the base has been edited here (adding files and leaving files out are fine)
 
-The last check needs base/main, and says so if it was skipped.
+The last check fetches the base first, and says so if it couldn't or was skipped.
 
 Run from the repo root: python3 scripts/check.py
 Exits with 1 if anything needs fixing.
@@ -157,7 +157,20 @@ def check_base_only():
 
 
 def check_shared():
-    """Shared files should match base/main. Skipped in the base itself and before the first fetch."""
+    """Shared files should match the version of the base last merged here. Skipped in the base itself.
+
+    Comparing with base/main itself would blame this project for changes it hasn't merged yet. The
+    fetch matters too: after the daily sync, a stale base/main is older than what was merged.
+    """
+    if subprocess.run(["git", "remote", "get-url", "base"], cwd=ROOT, capture_output=True).returncode == 0:
+        try:
+            fetched = subprocess.run(["git", "fetch", "-q", "base"], cwd=ROOT, capture_output=True, timeout=30,
+                                     env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).returncode == 0
+        except subprocess.TimeoutExpired:
+            fetched = False
+        if not fetched:
+            notes.append("Couldn't fetch the base, so the comparison with it uses the last copy fetched. If it "
+                         "says a file you didn't touch was edited, run this again online.")
     try:
         subprocess.run(["git", "rev-parse", "--verify", "-q", "base/main"], cwd=ROOT, check=True,
                        capture_output=True)
@@ -167,7 +180,9 @@ def check_shared():
         return
     # Only edits count. Files a project adds beside the base's (additive) and base
     # files it deleted on purpose (left out) are both fine.
-    out = subprocess.run(["git", "diff", "--name-only", "--diff-filter=M", "base/main", "--"] + SHARED,
+    merged = subprocess.run(["git", "merge-base", "HEAD", "base/main"], cwd=ROOT, capture_output=True,
+                            text=True).stdout.strip() or "base/main"
+    out = subprocess.run(["git", "diff", "--name-only", "--diff-filter=M", merged, "--"] + SHARED,
                          cwd=ROOT, capture_output=True, text=True).stdout.split("\n")
     for f in filter(None, out):
         problems.append(f"{f} was edited here but comes from the base: make the change in the base instead")
