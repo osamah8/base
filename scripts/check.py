@@ -10,6 +10,8 @@ Checks that:
 - no base-only file (the licence) is in a project
 - no file from the base has been edited here (adding files and leaving files out are fine)
 
+The last check needs base/main, and says so if it was skipped.
+
 Run from the repo root: python3 scripts/check.py
 Exits with 1 if anything needs fixing.
 """
@@ -23,9 +25,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".github"}
 IGNORED_FILES = {".DS_Store", "README.md"}
 # Shared files: identical to the base in every project.
-SHARED = ["README.md", "AGENTS.md", "guidance", "scripts", ".github", "inbox/README.md", ".gitattributes"]
+SHARED = ["README.md", "BASE.md", "AGENTS.md", "guidance", "scripts", ".github", "inbox/README.md", ".gitattributes"]
 
 problems = []
+notes = []
 
 
 def rel(path):
@@ -159,6 +162,8 @@ def check_shared():
         subprocess.run(["git", "rev-parse", "--verify", "-q", "base/main"], cwd=ROOT, check=True,
                        capture_output=True)
     except (subprocess.CalledProcessError, FileNotFoundError):
+        notes.append("Skipped the comparison with the base: there is no base/main here. That is right in the "
+                     "base itself. In a project, do wind-up step 2, then run this again.")
         return
     # Only edits count. Files a project adds beside the base's (additive) and base
     # files it deleted on purpose (left out) are both fine.
@@ -176,6 +181,8 @@ check_backtick_paths()
 check_base_only()
 check_shared()
 
+for note in notes:
+    print(note)
 if problems:
     print(f"{len(problems)} thing(s) to fix:")
     for p in problems:
